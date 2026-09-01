@@ -1,5 +1,5 @@
 # !/bin/bash
-usuario=`whoami`
+usuario=`whoami` 
 if [ $usuario == "Manolo" ]
 then
 	echo "Hola $usuario me debes 500 euros"
