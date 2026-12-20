@@ -58,7 +58,7 @@ const img=(c,s='normal')=>(c.image_uris||(c.card_faces&&c.card_faces[0].image_ur
 const slim=c=>({n:c.name,s:img(c,'small'),i:img(c,'normal'),cmc:c.cmc||0,t:c.type_line||'',m:c.mana_cost||'',o:c.oracle_text||(c.card_faces?c.card_faces.map(f=>f.oracle_text).join('\n//\n'):'')});
 async function search(url){
   const q=$('q').value.trim();if(!q&&!url)return;
-  const u=url||'https://api.scryfall.com/cards/search?unique=cards&q='+encodeURIComponent(q);
+  const u=url||'https://api.scryfall.com/cards/search?unique=cards&include_multilingual=true&q='+encodeURIComponent(q);
   try{const r=await fetch(u);const d=await r.json();
     if(!url)$('res').innerHTML='';
     if(d.object==='error'){$('res').innerHTML='<p class="s">'+d.details+'</p>';$('more').style.display='none';return}
