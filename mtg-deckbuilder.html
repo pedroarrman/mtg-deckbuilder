@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MTG Deck Builder</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#12141a;color:#e8e8ee;font:14px system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:#1c1f29;position:sticky;top:0;z-index:5}
+input,select,button,textarea{background:#262a38;color:inherit;border:1px solid #3a3f52;border-radius:6px;padding:7px 9px;font:inherit}
+button{cursor:pointer}button:hover{background:#34394d}
+button.p{background:#5b6cff;border-color:#5b6cff}
+#q{flex:1;min-width:160px}
+main{display:grid;grid-template-columns:260px 1fr 1fr;gap:8px;padding:8px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+section{background:#1a1d27;border-radius:8px;padding:8px;min-width:0}
+h3{margin:0 0 6px;font-size:13px;color:#9aa3c7;text-transform:uppercase;letter-spacing:.05em}
+#prev img{width:100%;border-radius:4.5%}
+#prev p{font-size:12px;white-space:pre-wrap;color:#b8bdd4}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px}
+.c{position:relative;text-align:center}
+.c img{width:100%;border-radius:5%;display:block;cursor:pointer;background:#222}
+.c .b{position:absolute;top:2px;right:2px;background:#e33;color:#fff;border-radius:10px;padding:1px 7px;font-weight:700;font-size:12px}
+.c .r{display:flex;gap:2px;margin-top:2px}.c .r button{flex:1;padding:3px 0}
+.tabs{display:flex;gap:4px;margin-bottom:6px}.tabs button.on{background:#5b6cff}
+#curve{display:flex;align-items:flex-end;gap:3px;height:50px;margin:6px 0}
+#curve div{flex:1;background:#5b6cff;text-align:center;font-size:10px;min-height:2px;border-radius:2px 2px 0 0}
+#io{display:none;width:100%;height:150px;margin-top:6px}
+.s{font-size:12px;color:#9aa3c7}
+</style></head><body>
+<header>
+<input id="q" placeholder="Buscar: nombre o sintaxis Scryfall (t:dragon c:r cmc<=3)">
+<button class="p" onclick="search()">Buscar</button>
+<input id="dn" placeholder="Nombre del mazo" style="width:140px">
+<select id="saved" onchange="loadDeck(this.value)"><option value="">Mazos guardados</option></select>
+<button onclick="saveDeck()">Guardar</button>
+<button onclick="newDeck()">Nuevo</button>
+<button onclick="delDeck()">Borrar</button>
+</header>
+<main>
+<section><h3>Carta</h3><div id="prev"><p class="s">Pulsa una carta para verla aquí.</p></div></section>
+<section><h3>Resultados</h3><div class="grid" id="res"></div><button id="more" style="display:none;margin-top:6px" onclick="more()">Cargar más</button></section>
+<section>
+<h3>Mazo</h3>
+<div class="tabs"><button id="tm" class="on" onclick="zone('main')">Principal</button><button id="ts" onclick="zone('side')">Banquillo</button>
+<button onclick="toggleIO('exp')" style="margin-left:auto">Exportar</button><button onclick="toggleIO('imp')">Importar</button></div>
+<div class="s" id="stats"></div><div id="curve"></div>
+<textarea id="io" placeholder="4 Lightning Bolt&#10;20 Mountain&#10;&#10;Sideboard&#10;2 Smash to Smithereens"></textarea>
+<button id="doimp" class="p" style="display:none;margin-top:4px" onclick="doImport()">Importar lista</button>
+<div class="grid" id="deck"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let deck={name:'',main:{},side:{}},Z='main',next=null,io='';
+const KEY='mtg_decks';
+const db=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}};
+const img=(c,s='normal')=>(c.image_uris||(c.card_faces&&c.card_faces[0].image_uris)||{})[s]||'';
+const slim=c=>({n:c.name,s:img(c,'small'),i:img(c,'normal'),cmc:c.cmc||0,t:c.type_line||'',m:c.mana_cost||'',o:c.oracle_text||(c.card_faces?c.card_faces.map(f=>f.oracle_text).join('\n//\n'):'')});
+async function search(url){
+  const q=$('q').value.trim();if(!q&&!url)return;
+  const u=url||'https://api.scryfall.com/cards/search?unique=cards&q='+encodeURIComponent(q);
+  try{const r=await fetch(u);const d=await r.json();
+    if(!url)$('res').innerHTML='';
+    if(d.object==='error'){$('res').innerHTML='<p class="s">'+d.details+'</p>';$('more').style.display='none';return}
+    d.data.forEach(c=>{const k=slim(c);if(!k.s)return;const e=document.createElement('div');e.className='c';
+      e.innerHTML='<img loading="lazy" src="'+k.s+'" alt="'+k.n+'"><div class="r"><button>+ '+(Z==='main'?'Main':'Side')+'</button></div>';
+      e.querySelector('img').onclick=()=>show(k);e.querySelector('button').onclick=()=>add(k,1);$('res').appendChild(e)});
+    next=d.has_more?d.next_page:null;$('more').style.display=next?'block':'none';
+  }catch(e){$('res').innerHTML='<p class="s">Error de red. Necesitas conexión a internet.</p>'}
+}
+const more=()=>next&&search(next);
+$('q').addEventListener('keydown',e=>e.key==='Enter'&&search());
+function show(k){$('prev').innerHTML='<img src="'+k.i+'"><b>'+k.n+'</b> '+k.m+'<p>'+k.t+'\n\n'+k.o+'</p>'}
+function add(k,n){const z=deck[Z];if(!z[k.n])z[k.n]={c:k,q:0};z[k.n].q+=n;if(z[k.n].q<=0)delete z[k.n];draw()}
+function zone(z){Z=z;$('tm').classList.toggle('on',z==='main');$('ts').classList.toggle('on',z==='side');
+  document.querySelectorAll('#res .r button').forEach(b=>b.textContent='+ '+(z==='main'?'Main':'Side'));draw()}
+function draw(){
+  const z=deck[Z],g=$('deck');g.innerHTML='';
+  Object.values(z).sort((a,b)=>a.c.cmc-b.c.cmc||a.c.n.localeCompare(b.c.n)).forEach(({c,q})=>{
+    const e=document.createElement('div');e.className='c';
+    e.innerHTML='<img src="'+c.s+'"><span class="b">'+q+'</span><div class="r"><button>−</button><button>+</button></div>';
+    e.querySelector('img').onclick=()=>show(c);const b=e.querySelectorAll('button');
+    b[0].onclick=()=>add(c,-1);b[1].onclick=()=>add(c,1);g.appendChild(e)});
+  const sum=o=>Object.values(o).reduce((a,x)=>a+x.q,0);
+  const lands=Object.values(deck.main).filter(x=>/Land/.test(x.c.t)).reduce((a,x)=>a+x.q,0);
+  $('stats').textContent='Principal: '+sum(deck.main)+' (tierras: '+lands+') · Banquillo: '+sum(deck.side);
+  const cv=Array(8).fill(0);Object.values(deck.main).forEach(x=>{if(!/Land/.test(x.c.t))cv[Math.min(7,Math.floor(x.c.cmc))]+=x.q});
+  const mx=Math.max(1,...cv);$('curve').innerHTML=cv.map((v,i)=>'<div style="height:'+(v/mx*100)+'%">'+(v||'')+'<br>'+(i===7?'7+':i)+'</div>').join('');
+  if(io==='exp')$('io').value=toText();
+}
+function toText(){const f=o=>Object.values(o).map(x=>x.q+' '+x.c.n).join('\n');
+  return f(deck.main)+(Object.keys(deck.side).length?'\n\nSideboard\n'+f(deck.side):'')}
+function toggleIO(m){io=io===m?'':m;$('io').style.display=io?'block':'none';$('doimp').style.display=io==='imp'?'block':'none';
+  if(io==='exp')$('io').value=toText();if(io==='imp')$('io').value=''}
+async function doImport(){
+  let zn='main';const want=[];
+  $('io').value.split('\n').forEach(l=>{l=l.trim();if(!l)return;
+    if(/^(sideboard|banquillo|side)/i.test(l)){zn='side';return}
+    if(/^(deck|main|maindeck|mazo|commander)$/i.test(l)){return}
+    const m=l.match(/^(\d+)\s*x?\s+(.+?)(?:\s+\([A-Za-z0-9]+\).*)?$/);if(m)want.push({q:+m[1],n:m[2].split(' // ')[0],z:zn})});
+  $('stats').textContent='Importando…';
+  try{for(let i=0;i<want.length;i+=75){const part=want.slice(i,i+75);
+    const r=await fetch('https://api.scryfall.com/cards/collection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifiers:part.map(x=>({name:x.n}))})});
+    const d=await r.json();
+    d.data.forEach(c=>{const k=slim(c);part.filter(x=>x.n.toLowerCase()===c.name.toLowerCase()||c.name.toLowerCase().startsWith(x.n.toLowerCase()+' //')).forEach(x=>{
+      const t=deck[x.z];if(!t[k.n])t[k.n]={c:k,q:0};t[k.n].q+=x.q})});
+    if(d.not_found&&d.not_found.length)alert('No encontradas: '+d.not_found.map(x=>x.name).join(', '))}
+  }catch(e){alert('Error de red')}
+  toggleIO('');draw()}
+function refresh(sel){const d=db();$('saved').innerHTML='<option value="">Mazos guardados</option>'+Object.keys(d).map(k=>'<option>'+k+'</option>').join('');if(sel)$('saved').value=sel}
+function saveDeck(){const n=$('dn').value.trim();if(!n)return alert('Ponle nombre al mazo');
+  try{const d=db();d[n]={main:deck.main,side:deck.side};localStorage.setItem(KEY,JSON.stringify(d));refresh(n)}catch(e){alert('No se pudo guardar')}}
+function loadDeck(n){if(!n)return;const d=db()[n];if(!d)return;deck={name:n,main:d.main,side:d.side};$('dn').value=n;draw()}
+function newDeck(){deck={name:'',main:{},side:{}};$('dn').value='';$('saved').value='';draw()}
+function delDeck(){const n=$('saved').value;if(!n||!confirm('¿Borrar "'+n+'"?'))return;const d=db();delete d[n];localStorage.setItem(KEY,JSON.stringify(d));refresh();newDeck()}
+refresh();draw();
+</script></body></html>
