@@ -121,7 +121,7 @@ async function doImport(){
   toggleIO('');draw()}
 const lines=o=>Object.values(o).map(x=>x.q+' '+x.c.n+(x.c.st?' ('+x.c.st.toUpperCase()+') '+x.c.cn:'')).join('\n');
 // ===== Persistencia con Google Sheets (Apps Script) =====
-const API='PEGA_AQUI_LA_URL_DE_APPS_SCRIPT'; // termina en /exec
+const API='https://script.google.com/macros/s/AKfycbzYZr29Fv7tgF8SpAk-HtjzpL3tx_H2Pu4jNhr4-14hdj5gF4rdlS5c5ww9-Cu_haws/exec'; // termina en /exec
 let DECKS={};
 const ready=()=>API.startsWith('https://');
 async function call(body){
