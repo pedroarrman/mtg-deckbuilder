@@ -55,7 +55,7 @@ let deck={name:'',main:{},side:{}},Z='main',next=null,io='';
 const KEY='mtg_decks';
 const db=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}};
 const img=(c,s='normal')=>(c.image_uris||(c.card_faces&&c.card_faces[0].image_uris)||{})[s]||'';
-const slim=c=>({n:c.name,s:img(c,'small'),i:img(c,'normal'),cmc:c.cmc||0,t:c.type_line||'',m:c.mana_cost||'',o:c.oracle_text||(c.card_faces?c.card_faces.map(f=>f.oracle_text).join('\n//\n'):'')});
+const slim=c=>({n:c.name,st:c.set,cn:c.collector_number,s:img(c,'small'),i:img(c,'normal'),cmc:c.cmc||0,t:c.type_line||'',m:c.mana_cost||'',o:c.oracle_text||(c.card_faces?c.card_faces.map(f=>f.oracle_text).join('\n//\n'):'')});
 async function search(url){
   const q=$('q').value.trim();if(!q&&!url)return;
   const u=url||'https://api.scryfall.com/cards/search?unique=cards&include_multilingual=true&q='+encodeURIComponent(q);
@@ -88,24 +88,31 @@ function draw(){
   const mx=Math.max(1,...cv);$('curve').innerHTML=cv.map((v,i)=>'<div style="height:'+(v/mx*100)+'%">'+(v||'')+'<br>'+(i===7?'7+':i)+'</div>').join('');
   if(io==='exp')$('io').value=toText();
 }
-function toText(){const f=o=>Object.values(o).map(x=>x.q+' '+x.c.n).join('\n');
-  return f(deck.main)+(Object.keys(deck.side).length?'\n\nSideboard\n'+f(deck.side):'')}
+function toText(){const f=o=>Object.values(o).map(x=>x.q+' '+x.c.n+(x.c.st?' ('+x.c.st.toUpperCase()+') '+x.c.cn:'')).join('\n');
+  return 'Deck\n'+f(deck.main)+(Object.keys(deck.side).length?'\n\nSideboard\n'+f(deck.side):'')}
 function toggleIO(m){io=io===m?'':m;$('io').style.display=io?'block':'none';$('doimp').style.display=io==='imp'?'block':'none';
   if(io==='exp')$('io').value=toText();if(io==='imp')$('io').value=''}
 async function doImport(){
-  let zn='main';const want=[];
+  let zn='main';const want=[],fail=[],miss=[];
   $('io').value.split('\n').forEach(l=>{l=l.trim();if(!l)return;
-    if(/^(sideboard|banquillo|side)/i.test(l)){zn='side';return}
-    if(/^(deck|main|maindeck|mazo|commander)$/i.test(l)){return}
-    const m=l.match(/^(\d+)\s*x?\s+(.+?)(?:\s+\([A-Za-z0-9]+\).*)?$/);if(m)want.push({q:+m[1],n:m[2].split(' // ')[0],z:zn})});
+    if(/^(sideboard|banquillo|side)$/i.test(l)){zn='side';return}
+    const m=l.match(/^(\d+)\s*x?\s+(.+?)(?:\s+\(([A-Za-z0-9]+)\)\s*(\S+)?)?$/);
+    if(m)want.push({q:+m[1],n:m[2].split(' // ')[0],st:(m[3]||'').toLowerCase(),cn:m[4]||'',z:zn})});
+  const put=(c,x)=>{const k=slim(c),t=deck[x.z];if(!t[k.n])t[k.n]={c:k,q:0};t[k.n].q+=x.q};
   $('stats').textContent='Importando…';
-  try{for(let i=0;i<want.length;i+=75){const part=want.slice(i,i+75);
-    const r=await fetch('https://api.scryfall.com/cards/collection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifiers:part.map(x=>({name:x.n}))})});
-    const d=await r.json();
-    d.data.forEach(c=>{const k=slim(c);part.filter(x=>x.n.toLowerCase()===c.name.toLowerCase()||c.name.toLowerCase().startsWith(x.n.toLowerCase()+' //')).forEach(x=>{
-      const t=deck[x.z];if(!t[k.n])t[k.n]={c:k,q:0};t[k.n].q+=x.q})});
-    if(d.not_found&&d.not_found.length)alert('No encontradas: '+d.not_found.map(x=>x.name).join(', '))}
+  try{
+    for(let i=0;i<want.length;i+=75){const part=want.slice(i,i+75);
+      const ids=part.map(x=>x.st&&x.cn?{set:x.st,collector_number:x.cn}:{name:x.n});
+      const r=await fetch('https://api.scryfall.com/cards/collection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifiers:ids})});
+      const d=await r.json();
+      part.forEach(x=>{const c=(d.data||[]).find(c=>x.st&&x.cn?(c.set===x.st&&c.collector_number===x.cn):(c.name.toLowerCase()===x.n.toLowerCase()||c.name.toLowerCase().startsWith(x.n.toLowerCase()+' //')));
+        c?put(c,x):miss.push(x)})}
+    for(const x of miss){
+      try{const d=await(await fetch('https://api.scryfall.com/cards/search?unique=cards&include_multilingual=true&q='+encodeURIComponent('"'+x.n+'"'))).json();
+        d.data&&d.data[0]?put(d.data[0],x):fail.push(x.n)}catch(e){fail.push(x.n)}
+      await new Promise(r=>setTimeout(r,120))}
   }catch(e){alert('Error de red')}
+  if(fail.length)alert('No encontradas: '+fail.join(', '));
   toggleIO('');draw()}
 function refresh(sel){const d=db();$('saved').innerHTML='<option value="">Mazos guardados</option>'+Object.keys(d).map(k=>'<option>'+k+'</option>').join('');if(sel)$('saved').value=sel}
 function saveDeck(){const n=$('dn').value.trim();if(!n)return alert('Ponle nombre al mazo');
