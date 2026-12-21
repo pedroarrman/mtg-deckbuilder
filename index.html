@@ -35,6 +35,7 @@ h3{margin:0 0 6px;font-size:13px;color:#9aa3c7;text-transform:uppercase;letter-s
 <button onclick="saveDeck()">Guardar</button>
 <button onclick="newDeck()">Nuevo</button>
 <button onclick="delDeck()">Borrar</button>
+<button onclick="loadAll()" title="Recargar desde Google Sheets">↻</button>
 </header>
 <main>
 <section><h3>Carta</h3><div id="prev"><p class="s">Pulsa una carta para verla aquí.</p></div></section>
@@ -52,8 +53,6 @@ h3{margin:0 0 6px;font-size:13px;color:#9aa3c7;text-transform:uppercase;letter-s
 <script>
 const $=id=>document.getElementById(id);
 let deck={name:'',main:{},side:{}},Z='main',next=null,io='';
-const KEY='mtg_decks';
-const db=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}};
 const img=(c,s='normal')=>(c.image_uris||(c.card_faces&&c.card_faces[0].image_uris)||{})[s]||'';
 const slim=c=>({n:c.name,st:c.set,cn:c.collector_number,s:img(c,'small'),i:img(c,'normal'),cmc:c.cmc||0,t:c.type_line||'',m:c.mana_cost||'',o:c.oracle_text||(c.card_faces?c.card_faces.map(f=>f.oracle_text).join('\n//\n'):'')});
 async function search(url){
@@ -92,14 +91,16 @@ function toText(){const f=o=>Object.values(o).map(x=>x.q+' '+x.c.n+(x.c.st?' ('+
   return 'Deck\n'+f(deck.main)+(Object.keys(deck.side).length?'\n\nSideboard\n'+f(deck.side):'')}
 function toggleIO(m){io=io===m?'':m;$('io').style.display=io?'block':'none';$('doimp').style.display=io==='imp'?'block':'none';
   if(io==='exp')$('io').value=toText();if(io==='imp')$('io').value=''}
-async function doImport(){
-  let zn='main';const want=[],fail=[],miss=[];
-  $('io').value.split('\n').forEach(l=>{l=l.trim();if(!l)return;
+function parse(text){
+  let zn='main';const want=[];
+  text.split('\n').forEach(l=>{l=l.trim();if(!l)return;
     if(/^(sideboard|banquillo|side)$/i.test(l)){zn='side';return}
     const m=l.match(/^(\d+)\s*x?\s+(.+?)(?:\s+\(([A-Za-z0-9]+)\)\s*(\S+)?)?$/);
     if(m)want.push({q:+m[1],n:m[2].split(' // ')[0],st:(m[3]||'').toLowerCase(),cn:m[4]||'',z:zn})});
+  return want}
+async function resolve(want){
+  const fail=[],miss=[];
   const put=(c,x)=>{const k=slim(c),t=deck[x.z];if(!t[k.n])t[k.n]={c:k,q:0};t[k.n].q+=x.q};
-  $('stats').textContent='Importando…';
   try{
     for(let i=0;i<want.length;i+=75){const part=want.slice(i,i+75);
       const ids=part.map(x=>x.st&&x.cn?{set:x.st,collector_number:x.cn}:{name:x.n});
@@ -111,14 +112,47 @@ async function doImport(){
       try{const d=await(await fetch('https://api.scryfall.com/cards/search?unique=cards&include_multilingual=true&q='+encodeURIComponent('"'+x.n+'"'))).json();
         d.data&&d.data[0]?put(d.data[0],x):fail.push(x.n)}catch(e){fail.push(x.n)}
       await new Promise(r=>setTimeout(r,120))}
-  }catch(e){alert('Error de red')}
-  if(fail.length)alert('No encontradas: '+fail.join(', '));
+  }catch(e){alert('Error de red al consultar Scryfall')}
+  return fail}
+async function doImport(){
+  $('stats').textContent='Importando…';
+  const f=await resolve(parse($('io').value));
+  if(f.length)alert('No encontradas: '+f.join(', '));
   toggleIO('');draw()}
-function refresh(sel){const d=db();$('saved').innerHTML='<option value="">Mazos guardados</option>'+Object.keys(d).map(k=>'<option>'+k+'</option>').join('');if(sel)$('saved').value=sel}
-function saveDeck(){const n=$('dn').value.trim();if(!n)return alert('Ponle nombre al mazo');
-  try{const d=db();d[n]={main:deck.main,side:deck.side};localStorage.setItem(KEY,JSON.stringify(d));refresh(n)}catch(e){alert('No se pudo guardar')}}
-function loadDeck(n){if(!n)return;const d=db()[n];if(!d)return;deck={name:n,main:d.main,side:d.side};$('dn').value=n;draw()}
+const lines=o=>Object.values(o).map(x=>x.q+' '+x.c.n+(x.c.st?' ('+x.c.st.toUpperCase()+') '+x.c.cn:'')).join('\n');
+// ===== Persistencia con Google Sheets (Apps Script) =====
+const API='PEGA_AQUI_LA_URL_DE_APPS_SCRIPT'; // termina en /exec
+let DECKS={};
+const ready=()=>API.startsWith('https://');
+async function call(body){
+  const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
+  const d=await r.json();if(!d.ok)throw new Error(d.error||'error');return d}
+async function loadAll(){
+  if(!ready()){$('stats').textContent='Falta configurar la URL de Apps Script (const API).';return}
+  $('stats').textContent='Cargando mazos…';
+  try{DECKS=await(await fetch(API)).json();refresh($('dn').value in DECKS?$('dn').value:'')}
+  catch(e){alert('No se pudieron cargar los mazos de Google Sheets')}
+  draw()}
+function refresh(sel){$('saved').innerHTML='<option value="">Mazos guardados</option>'+Object.keys(DECKS).map(k=>'<option>'+k+'</option>').join('');if(sel)$('saved').value=sel}
+async function saveDeck(){
+  const n=$('dn').value.trim();if(!n)return alert('Ponle nombre al mazo');
+  if(!ready())return alert('Falta la URL de Apps Script');
+  if(!Object.keys(deck.main).length&&!Object.keys(deck.side).length)return alert('El mazo está vacío');
+  $('stats').textContent='Guardando…';
+  try{const m=lines(deck.main),sd=lines(deck.side);
+    await call({action:'save',name:n,main:m,side:sd});
+    DECKS[n]={main:m,side:sd};deck.name=n;refresh(n)}
+  catch(e){alert('Error al guardar: '+e.message)}
+  draw()}
+async function loadDeck(n){if(!n||!DECKS[n])return;
+  deck={name:n,main:{},side:{}};$('dn').value=n;draw();$('stats').textContent='Cargando cartas…';
+  const f=await resolve(parse('Deck\n'+DECKS[n].main+'\n\nSideboard\n'+DECKS[n].side));
+  if(f.length)alert('No encontradas: '+f.join(', '));
+  draw()}
 function newDeck(){deck={name:'',main:{},side:{}};$('dn').value='';$('saved').value='';draw()}
-function delDeck(){const n=$('saved').value;if(!n||!confirm('¿Borrar "'+n+'"?'))return;const d=db();delete d[n];localStorage.setItem(KEY,JSON.stringify(d));refresh();newDeck()}
-refresh();draw();
+async function delDeck(){const n=$('saved').value;if(!n||!confirm('¿Borrar "'+n+'"?'))return;
+  $('stats').textContent='Borrando…';
+  try{await call({action:'delete',name:n});delete DECKS[n];refresh();newDeck()}catch(e){alert('Error al borrar: '+e.message)}
+  draw()}
+refresh();draw();loadAll();
 </script></body></html>
