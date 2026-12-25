@@ -103,15 +103,21 @@ function add(k,n){const f=fmt();
     if(copies(k.n)+n>limit(k,f))return flash(k.n+': máximo '+limit(k,f)+' copia(s) en '+FM[f][0]);
     if(Z==='side'&&sum(deck.side)+n>FM[f][2])return flash(FM[f][2]?'Banquillo: máximo '+FM[f][2]+' cartas':'Este formato no usa banquillo')}
   const z=deck[Z];if(!z[k.n])z[k.n]={c:k,q:0};z[k.n].q+=n;if(z[k.n].q<=0)delete z[k.n];draw()}
+function move(c){
+  const f=fmt(),toSide=Z==='main',from=deck[Z],to=deck[toSide?'side':'main'];
+  if(f&&toSide&&sum(deck.side)+1>FM[f][2])return flash(FM[f][2]?'Banquillo: máximo '+FM[f][2]+' cartas':'Este formato no usa banquillo');
+  from[c.n].q--;if(from[c.n].q<=0)delete from[c.n];
+  if(!to[c.n])to[c.n]={c:c,q:0};
+  to[c.n].q++;draw()}
 function zone(z){Z=z;$('tm').classList.toggle('on',z==='main');$('ts').classList.toggle('on',z==='side');
   document.querySelectorAll('#res .r button').forEach(b=>b.textContent='+ '+(z==='main'?'Main':'Side'));draw()}
 function draw(){
   const z=deck[Z],g=$('deck'),{w,bad}=check();g.innerHTML='';
   Object.values(z).sort((a,b)=>a.c.cmc-b.c.cmc||a.c.n.localeCompare(b.c.n)).forEach(({c,q})=>{
     const e=document.createElement('div');e.className='c'+(bad[c.n]?' bad':'');
-    e.innerHTML='<img src="'+c.s+'"><span class="b">'+q+'</span>'+(bad[c.n]?'<span class="x">'+bad[c.n]+'</span>':'')+'<div class="r"><button>−</button><button>+</button></div>';
+    e.innerHTML='<img src="'+c.s+'"><span class="b">'+q+'</span>'+(bad[c.n]?'<span class="x">'+bad[c.n]+'</span>':'')+'<div class="r"><button>−</button><button>+</button><button title="Mover una copia al otro lado">⇄</button></div>';
     e.querySelector('img').onclick=()=>show(c);const b=e.querySelectorAll('button');
-    b[0].onclick=()=>add(c,-1);b[1].onclick=()=>add(c,1);g.appendChild(e)});
+    b[0].onclick=()=>add(c,-1);b[1].onclick=()=>add(c,1);b[2].onclick=()=>move(c);g.appendChild(e)});
   $('warn').innerHTML=fmt()?(w.length?w.map(x=>'⚠ '+x).join('<br>'):'<span style="color:#6c6">✓ Mazo válido en '+FM[fmt()][0]+'</span>'):'';
   const lands=Object.values(deck.main).filter(x=>/Land/.test(x.c.t)).reduce((a,x)=>a+x.q,0);
   $('stats').textContent='Principal: '+sum(deck.main)+' (tierras: '+lands+') · Banquillo: '+sum(deck.side);
