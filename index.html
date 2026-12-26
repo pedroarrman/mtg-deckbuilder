@@ -26,18 +26,32 @@ h3{margin:0 0 6px;font-size:13px;color:#9aa3c7;text-transform:uppercase;letter-s
 #curve div{flex:1;background:#5b6cff;text-align:center;font-size:10px;min-height:2px;border-radius:2px 2px 0 0}
 #io{display:none;width:100%;height:150px;margin-top:6px}
 .s{font-size:12px;color:#9aa3c7}
+button.save{background:#16c25a;border-color:#16c25a;color:#04210f;font-weight:700;box-shadow:0 0 0 2px #16c25a55}
+button.save:hover{background:#2be070}
+.mode button.on{background:#5b6cff}
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:50}
+#modal .mb{background:#1c1f29;border:2px solid #16c25a;border-radius:12px;padding:22px 26px;text-align:center;max-width:85vw;font-size:16px}
+#modal.err .mb{border-color:#e33}
+#modal .ic{font-size:36px}
+.wr{display:flex;align-items:center;gap:6px;padding:4px;border-bottom:1px solid #2a2e3d}
+.wr img{width:36px;border-radius:3px;cursor:pointer}
+.wr .nm{flex:1;min-width:0;font-size:13px}
+.wr button{padding:3px 9px}
+.wr.got .nm{opacity:.45;text-decoration:line-through}
 .c.bad img{outline:3px solid #e33;outline-offset:-3px}
 .c .x{position:absolute;top:2px;left:2px;background:#000c;color:#ff6b6b;border-radius:4px;padding:1px 5px;font-weight:700;font-size:11px}
 #warn{margin:4px 0;line-height:1.5}
 </style></head><body>
 <header>
+<span class="mode"><button id="mD" class="on" onclick="setMode('deck')">Mazos</button><button id="mW" onclick="setMode('want')">Wants</button></span>
 <input id="q" placeholder="Buscar: nombre o sintaxis Scryfall (t:dragon c:r cmc<=3)">
 <button class="p" onclick="search()">Buscar</button>
-<select id="fmt" onchange="fmtChange()"></select>
-<label class="s" style="align-self:center"><input type="checkbox" id="only" checked> Solo legales</label>
+<span id="fmtbox" style="display:contents"><select id="fmt" onchange="fmtChange()"></select>
+<label class="s" style="align-self:center"><input type="checkbox" id="only" checked> Solo legales</label></span>
+<select id="lang" title="Idioma de las cartas" onchange="$('q').value.trim()&&search()"><option value="">Cualquier idioma</option><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="it">Italiano</option><option value="pt">Português</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="ru">Русский</option><option value="zhs">简体中文</option><option value="zht">繁體中文</option></select>
 <input id="dn" placeholder="Nombre del mazo" style="width:140px">
 <select id="saved" onchange="loadDeck(this.value)"><option value="">Mazos guardados</option></select>
-<button onclick="saveDeck()">Guardar</button>
+<button class="save" onclick="saveDeck()">💾 Guardar</button>
 <button onclick="newDeck()">Nuevo</button>
 <button onclick="delDeck()">Borrar</button>
 <button onclick="loadAll()" title="Recargar desde Google Sheets">↻</button>
@@ -45,7 +59,7 @@ h3{margin:0 0 6px;font-size:13px;color:#9aa3c7;text-transform:uppercase;letter-s
 <main>
 <section><h3>Carta</h3><div id="prev"><p class="s">Pulsa una carta para verla aquí.</p></div></section>
 <section><h3>Resultados</h3><div class="grid" id="res"></div><button id="more" style="display:none;margin-top:6px" onclick="more()">Cargar más</button></section>
-<section>
+<section id="deckp">
 <h3>Mazo</h3>
 <div class="tabs"><button id="tm" class="on" onclick="zone('main')">Principal</button><button id="ts" onclick="zone('side')">Banquillo</button>
 <button onclick="toggleIO('exp')" style="margin-left:auto">Exportar</button><button onclick="toggleIO('imp')">Importar</button></div>
@@ -54,10 +68,13 @@ h3{margin:0 0 6px;font-size:13px;color:#9aa3c7;text-transform:uppercase;letter-s
 <button id="doimp" class="p" style="display:none;margin-top:4px" onclick="doImport()">Importar lista</button>
 <div class="grid" id="deck"></div>
 </section>
+<section id="wantp" style="display:none"><h3>Lista de wants</h3><div class="s" id="wstats"></div><div id="wl"></div></section>
 </main>
+<div id="modal" onclick="this.style.display='none'"><div class="mb"><div class="ic" id="mic"></div><div id="mtx"></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
-let deck={name:'',main:{},side:{}},Z='main',next=null,io='';
+let deck={name:'',main:{},side:{}},wl={name:'',items:{}},mode='deck',Z='main',next=null,io='';
+const lbl=()=>mode==='want'?'+ Wants':(Z==='main'?'+ Main':'+ Side');
 const img=(c,s='normal')=>(c.image_uris||(c.card_faces&&c.card_faces[0].image_uris)||{})[s]||'';
 const slim=c=>({lg:c.legalities||{},n:c.name,st:c.set,cn:c.collector_number,s:img(c,'small'),i:img(c,'normal'),cmc:c.cmc||0,t:c.type_line||'',m:c.mana_cost||'',o:c.oracle_text||(c.card_faces?c.card_faces.map(f=>f.oracle_text).join('\n//\n'):'')});
 // ===== Formatos: [nombre, mín. principal, máx. banquillo, copias por carta] =====
@@ -82,14 +99,18 @@ function check(){
     else if(copies(n)>limit(c,f)){bad[n]='MAX';w.push(n+': máximo '+limit(c,f)+' copia(s) ('+(limit(c,f)===1&&c.lg[f]==='restricted'?'restringida':R[0])+')')}});
   return{w,bad}}
 function fmtChange(){draw();if($('q').value.trim())search()}
+function buildQ(q){let r=q;const lg=$('lang').value,f=mode==='deck'?fmt():'';
+  if(lg)r='('+r+') lang:'+lg;
+  if(f&&$('only').checked)r='('+r+') f:'+f;
+  return r}
 async function search(url){
   const q=$('q').value.trim(),f=fmt();if(!q&&!url)return;
-  const u=url||'https://api.scryfall.com/cards/search?unique=cards&include_multilingual=true&q='+encodeURIComponent(f&&$('only').checked?'('+q+') f:'+f:q);
+  const u=url||'https://api.scryfall.com/cards/search?unique=cards&include_multilingual=true&q='+encodeURIComponent(buildQ(q));
   try{const r=await fetch(u);const d=await r.json();
     if(!url)$('res').innerHTML='';
     if(d.object==='error'){$('res').innerHTML='<p class="s">'+d.details+'</p>';$('more').style.display='none';return}
     d.data.forEach(c=>{const k=slim(c);if(!k.s)return;const e=document.createElement('div');e.className='c';
-      e.innerHTML='<img loading="lazy" src="'+k.s+'" alt="'+k.n+'"><div class="r"><button>+ '+(Z==='main'?'Main':'Side')+'</button></div>';
+      e.innerHTML='<img loading="lazy" src="'+k.s+'" alt="'+k.n+'"><div class="r"><button>'+lbl()+'</button></div>';
       e.querySelector('img').onclick=()=>show(k);e.querySelector('button').onclick=()=>add(k,1);$('res').appendChild(e)});
     next=d.has_more?d.next_page:null;$('more').style.display=next?'block':'none';
   }catch(e){$('res').innerHTML='<p class="s">Error de red. Necesitas conexión a internet.</p>'}
@@ -97,7 +118,7 @@ async function search(url){
 const more=()=>next&&search(next);
 $('q').addEventListener('keydown',e=>e.key==='Enter'&&search());
 function show(k){$('prev').innerHTML='<img src="'+k.i+'"><b>'+k.n+'</b> '+k.m+'<p>'+k.t+'\n\n'+k.o+'</p>'}
-function add(k,n){const f=fmt();
+function add(k,n){if(mode==='want')return wadd(k,n);const f=fmt();
   if(f&&n>0){const s=status(k,f);
     if(s!=='ok')return flash(k.n+': '+(s==='banned'?'baneada':'no legal')+' en '+FM[f][0]);
     if(copies(k.n)+n>limit(k,f))return flash(k.n+': máximo '+limit(k,f)+' copia(s) en '+FM[f][0]);
@@ -110,8 +131,9 @@ function move(c){
   if(!to[c.n])to[c.n]={c:c,q:0};
   to[c.n].q++;draw()}
 function zone(z){Z=z;$('tm').classList.toggle('on',z==='main');$('ts').classList.toggle('on',z==='side');
-  document.querySelectorAll('#res .r button').forEach(b=>b.textContent='+ '+(z==='main'?'Main':'Side'));draw()}
+  document.querySelectorAll('#res .r button').forEach(b=>b.textContent=lbl());draw()}
 function draw(){
+  if(mode==='want')return drawW();
   const z=deck[Z],g=$('deck'),{w,bad}=check();g.innerHTML='';
   Object.values(z).sort((a,b)=>a.c.cmc-b.c.cmc||a.c.n.localeCompare(b.c.n)).forEach(({c,q})=>{
     const e=document.createElement('div');e.className='c'+(bad[c.n]?' bad':'');
@@ -136,9 +158,9 @@ function parse(text){
     const m=l.match(/^(\d+)\s*x?\s+(.+?)(?:\s+\(([A-Za-z0-9]+)\)\s*(\S+)?)?$/);
     if(m)want.push({q:+m[1],n:m[2].split(' // ')[0],st:(m[3]||'').toLowerCase(),cn:m[4]||'',z:zn})});
   return want}
-async function resolve(want){
+async function resolve(want,dst){
   const fail=[],miss=[];
-  const put=(c,x)=>{const k=slim(c),t=deck[x.z];if(!t[k.n])t[k.n]={c:k,q:0};t[k.n].q+=x.q};
+  const put=(c,x)=>{const k=slim(c),t=dst||deck[x.z];if(!t[k.n])t[k.n]={c:k,q:0};t[k.n].q+=x.q};
   try{
     for(let i=0;i<want.length;i+=75){const part=want.slice(i,i+75);
       const ids=part.map(x=>x.st&&x.cn?{set:x.st,collector_number:x.cn}:{name:x.n});
@@ -160,38 +182,84 @@ async function doImport(){
 const lines=o=>Object.values(o).map(x=>x.q+' '+x.c.n+(x.c.st?' ('+x.c.st.toUpperCase()+') '+x.c.cn:'')).join('\n');
 // ===== Persistencia con Google Sheets (Apps Script) =====
 const API='https://script.google.com/macros/s/AKfycbzYZr29Fv7tgF8SpAk-HtjzpL3tx_H2Pu4jNhr4-14hdj5gF4rdlS5c5ww9-Cu_haws/exec'; // termina en /exec
-let DECKS={};
+let DECKS={},WANTS={},nt;
 const ready=()=>API.startsWith('https://');
+const cur=()=>mode==='deck'?DECKS:WANTS;
+function notify(msg,err){
+  $('mic').textContent=err?'⚠️':'✅';$('mtx').textContent=msg;
+  $('modal').className=err?'err':'';$('modal').style.display='flex';
+  clearTimeout(nt);if(!err)nt=setTimeout(()=>$('modal').style.display='none',2500)}
 async function call(body){
   const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
   const d=await r.json();if(!d.ok)throw new Error(d.error||'error');return d}
 async function loadAll(){
   if(!ready()){$('stats').textContent='Falta configurar la URL de Apps Script (const API).';return}
-  $('stats').textContent='Cargando mazos…';
-  try{DECKS=await(await fetch(API)).json();refresh($('dn').value in DECKS?$('dn').value:'')}
-  catch(e){alert('No se pudieron cargar los mazos de Google Sheets')}
-  draw()}
-function refresh(sel){$('saved').innerHTML='<option value="">Mazos guardados</option>'+Object.keys(DECKS).map(k=>'<option>'+k+'</option>').join('');if(sel)$('saved').value=sel}
+  $('stats').textContent='Cargando…';
+  try{DECKS=await(await fetch(API)).json()}catch(e){notify('No se pudieron cargar los mazos de Google Sheets',1)}
+  try{const w=await(await fetch(API+'?kind=wants')).json();WANTS={};
+    Object.keys(w).forEach(k=>{if(w[k]&&'cards' in w[k])WANTS[k]=w[k]})}catch(e){}
+  const o=cur();refresh($('dn').value in o?$('dn').value:'');draw()}
+function refresh(sel){
+  $('saved').innerHTML='<option value="">'+(mode==='deck'?'Mazos guardados':'Listas de wants')+'</option>'+Object.keys(cur()).map(k=>'<option>'+k+'</option>').join('');
+  if(sel)$('saved').value=sel}
 async function saveDeck(){
-  const n=$('dn').value.trim();if(!n)return alert('Ponle nombre al mazo');
-  if(!ready())return alert('Falta la URL de Apps Script');
-  if(!Object.keys(deck.main).length&&!Object.keys(deck.side).length)return alert('El mazo está vacío');
-  $('stats').textContent='Guardando…';
-  try{const m=(fmt()?'# formato: '+fmt()+'\n':'')+lines(deck.main),sd=lines(deck.side);
-    await call({action:'save',name:n,main:m,side:sd});
-    DECKS[n]={main:m,side:sd};deck.name=n;refresh(n)}
-  catch(e){alert('Error al guardar: '+e.message)}
+  const n=$('dn').value.trim(),w=mode==='want';
+  if(!n)return notify(w?'Ponle nombre a la lista':'Ponle nombre al mazo',1);
+  if(!ready())return notify('Falta la URL de Apps Script',1);
+  if(w?!Object.keys(wl.items).length:(!Object.keys(deck.main).length&&!Object.keys(deck.side).length))
+    return notify(w?'La lista está vacía':'El mazo está vacío',1);
+  $('stats').textContent='Guardando…';$('wstats').textContent='Guardando…';
+  try{
+    if(w){const cards=lines(wl.items),got=Object.values(wl.items).filter(x=>x.got).map(x=>x.c.n).join('\n');
+      await call({kind:'wants',action:'save',name:n,cards,got});
+      WANTS[n]={cards,got};wl.name=n;notify('Lista de wants "'+n+'" guardada con éxito')}
+    else{const m=(fmt()?'# formato: '+fmt()+'\n':'')+lines(deck.main),sd=lines(deck.side);
+      await call({kind:'decks',action:'save',name:n,main:m,side:sd});
+      DECKS[n]={main:m,side:sd};deck.name=n;notify('Mazo "'+n+'" guardado con éxito')}
+    refresh(n)}
+  catch(e){notify('Error al guardar: '+e.message,1)}
   draw()}
-async function loadDeck(n){if(!n||!DECKS[n])return;
-  const mm=DECKS[n].main.match(/formato:\s*(\w+)/);$('fmt').value=mm&&FM[mm[1]]?mm[1]:'';
+async function loadDeck(n){const o=cur();if(!n||!o[n])return;
+  if(mode==='want'){
+    wl={name:n,items:{}};$('dn').value=n;drawW();$('wstats').textContent='Cargando cartas…';
+    const f=await resolve(parse(o[n].cards),wl.items);
+    const got=new Set((o[n].got||'').split('\n'));
+    Object.values(wl.items).forEach(x=>{x.got=got.has(x.c.n)});
+    if(f.length)notify('No encontradas: '+f.join(', '),1);
+    return drawW()}
+  const mm=o[n].main.match(/formato:\s*(\w+)/);$('fmt').value=mm&&FM[mm[1]]?mm[1]:'';
   deck={name:n,main:{},side:{}};$('dn').value=n;draw();$('stats').textContent='Cargando cartas…';
-  const f=await resolve(parse('Deck\n'+DECKS[n].main+'\n\nSideboard\n'+DECKS[n].side));
-  if(f.length)alert('No encontradas: '+f.join(', '));
+  const f=await resolve(parse('Deck\n'+o[n].main+'\n\nSideboard\n'+o[n].side));
+  if(f.length)notify('No encontradas: '+f.join(', '),1);
   draw()}
-function newDeck(){deck={name:'',main:{},side:{}};$('dn').value='';$('saved').value='';draw()}
-async function delDeck(){const n=$('saved').value;if(!n||!confirm('¿Borrar "'+n+'"?'))return;
-  $('stats').textContent='Borrando…';
-  try{await call({action:'delete',name:n});delete DECKS[n];refresh();newDeck()}catch(e){alert('Error al borrar: '+e.message)}
+function newDeck(){
+  if(mode==='want')wl={name:'',items:{}};else deck={name:'',main:{},side:{}};
+  $('dn').value='';$('saved').value='';draw()}
+async function delDeck(){const n=$('saved').value,w=mode==='want';
+  if(!n||!confirm('¿Borrar "'+n+'"?'))return;
+  try{await call({kind:w?'wants':'decks',action:'delete',name:n});
+    delete cur()[n];refresh();newDeck();notify((w?'Lista':'Mazo')+' "'+n+'" eliminado')}
+  catch(e){notify('Error al borrar: '+e.message,1)}
   draw()}
+// ===== Listas de wants (sin reglas de construcción) =====
+function setMode(m){mode=m;const w=m==='want';
+  $('mD').classList.toggle('on',!w);$('mW').classList.toggle('on',w);
+  $('deckp').style.display=w?'none':'';$('wantp').style.display=w?'':'none';$('fmtbox').style.display=w?'none':'contents';
+  $('dn').placeholder=w?'Nombre de la lista':'Nombre del mazo';$('dn').value=(w?wl:deck).name;
+  document.querySelectorAll('#res .r button').forEach(b=>b.textContent=lbl());
+  refresh();draw()}
+function wadd(k,n){const it=wl.items;if(!it[k.n])it[k.n]={c:k,q:0,got:false};it[k.n].q+=n;if(it[k.n].q<=0)delete it[k.n];drawW()}
+function drawW(){
+  const g=$('wl');g.innerHTML='';
+  Object.values(wl.items).sort((a,b)=>a.c.n.localeCompare(b.c.n)).forEach(it=>{
+    const c=it.c,e=document.createElement('div');e.className='wr'+(it.got?' got':'');
+    e.innerHTML='<input type="checkbox" title="Conseguida"'+(it.got?' checked':'')+'><img src="'+c.s+'"><div class="nm"><b>'+c.n+'</b><br><span class="s">'+(c.st?c.st.toUpperCase()+' '+c.cn+' · ':'')+c.t+'</span></div><button>−</button><b>'+it.q+'</b><button>+</button><button title="Quitar">✕</button>';
+    const bt=e.querySelectorAll('button');
+    e.querySelector('input').onchange=ev=>{it.got=ev.target.checked;drawW()};
+    e.querySelector('img').onclick=()=>show(c);
+    bt[0].onclick=()=>wadd(c,-1);bt[1].onclick=()=>wadd(c,1);bt[2].onclick=()=>wadd(c,-it.q);
+    g.appendChild(e)});
+  const tot=sum(wl.items),got=Object.values(wl.items).filter(x=>x.got).reduce((a,x)=>a+x.q,0);
+  $('wstats').textContent=tot+' cartas · '+got+' conseguidas · '+(tot-got)+' pendientes'}
 refresh();draw();loadAll();
 </script></body></html>
