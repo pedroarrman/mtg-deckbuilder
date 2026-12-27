@@ -34,6 +34,7 @@ button.save:hover{background:#2be070}
 #mv{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:40}
 .mb{background:#1c1f29;border:2px solid #16c25a;border-radius:12px;padding:22px 26px;text-align:center;max-width:85vw;font-size:16px}
 #modal.err .mb{border-color:#e33}
+#mtx{white-space:pre-wrap;text-align:left;max-height:60vh;overflow:auto}
 #modal .ic{font-size:36px}
 .wr{display:flex;align-items:center;gap:6px;padding:4px;border-bottom:1px solid #2a2e3d}
 .wr img{width:36px;border-radius:3px;cursor:pointer}
@@ -184,13 +185,43 @@ function dlExp(){const a=document.createElement('a');a.href=URL.createObjectURL(
   a.download=($('dn').value.trim()||(mode==='want'?'wants':'mazo'))+'.txt';a.click();URL.revokeObjectURL(a.href)}
 function parse(text){
   let zn='main';const want=[];
-  text.split('\n').forEach(l=>{l=l.trim();if(!l)return;
+  text.split('\n').forEach(l=>{l=l.trim();if(!l||l[0]==='#')return;
     if(/^(sideboard|banquillo|side)$/i.test(l)){zn='side';return}
-    const m=l.match(/^(\d+)\s*x?\s+(.+?)(?:\s+\(([A-Za-z0-9]+)\)\s*(\S+)?)?$/);
-    if(m)want.push({q:+m[1],n:m[2].split(' // ')[0],st:(m[3]||'').toLowerCase(),cn:m[4]||'',z:zn})});
+    if(/^(deck|mazo|main(deck|board)?|principal|commander|comandante|companion|compa[ñn]ero)$/i.test(l))return;
+    const m=l.match(/^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]+)\)\s*(\S+)?)?$/);
+    if(m)want.push({q:+(m[1]||1),n:m[2].split(' // ')[0],st:(m[3]||'').toLowerCase(),cn:m[4]||'',z:zn})});
   return want}
+// ===== Búsqueda tolerante a errores (acentos, erratas, español/inglés) =====
+let APPROX=[];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const noAcc=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const norm=t=>noAcc(t.toLowerCase()).replace(/[^a-z0-9]+/g,' ').trim();
+function lev(a,b){const m=a.length,n=b.length,d=Array.from({length:m+1},(_,i)=>[i]);
+  for(let j=1;j<=n;j++)d[0][j]=j;
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  return d[m][n]}
+const sim=(a,b)=>1-lev(a,b)/Math.max(a.length,b.length,1);
+function best(list,n){let b=null,bs=0;
+  list.forEach(c=>{
+    [c.printed_name,c.name,...(c.card_faces||[]).flatMap(f=>[f.printed_name,f.name])].filter(Boolean).forEach(x=>{
+      const sc=sim(norm(x),n);if(sc>bs){bs=sc;b=c}})});
+  return{c:b,s:bs}}
+async function sq(q){
+  try{const d=await(await fetch('https://api.scryfall.com/cards/search?unique=prints&include_multilingual=true&q='+encodeURIComponent(q))).json();
+    await sleep(110);return d.data||[]}catch(e){return[]}}
+async function loose(name){
+  const n=norm(name),nm=noAcc(name),words=n.split(' ').filter(w=>w.length>2);
+  const tries=['"'+name+'"'];
+  if(nm!==name)tries.push('"'+nm+'"');
+  if(words.length>1){tries.push(words.join(' '));words.forEach((_,i)=>tries.push(words.filter((_,j)=>j!==i).join(' ')))}
+  let top={c:null,s:0};
+  for(const q of tries){const r=best(await sq(q),n);if(r.s>top.s)top=r;if(top.s>=.97)break}
+  if(top.s<.6){
+    try{const d=await(await fetch('https://api.scryfall.com/cards/named?fuzzy='+encodeURIComponent(name))).json();
+      if(d.object==='card')top={c:d,s:.9}}catch(e){}}
+  return top.c&&top.s>=.6?top:null}
 async function resolve(want,dst){
-  const fail=[],miss=[];
+  const fail=[],miss=[];APPROX=[];
   const put=(c,x)=>{const k=slim(c),t=dst||deck[x.z];if(!t[k.n])t[k.n]={c:k,q:0};t[k.n].q+=x.q};
   try{
     for(let i=0;i<want.length;i+=75){const part=want.slice(i,i+75);
@@ -200,26 +231,30 @@ async function resolve(want,dst){
       part.forEach(x=>{const c=(d.data||[]).find(c=>x.st&&x.cn?(c.set===x.st&&c.collector_number===x.cn):(c.name.toLowerCase()===x.n.toLowerCase()||c.name.toLowerCase().startsWith(x.n.toLowerCase()+' //')));
         c?put(c,x):miss.push(x)})}
     for(const x of miss){
-      try{const d=await(await fetch('https://api.scryfall.com/cards/search?unique=cards&include_multilingual=true&q='+encodeURIComponent('"'+x.n+'"'))).json();
-        d.data&&d.data[0]?put(d.data[0],x):fail.push(x.n)}catch(e){fail.push(x.n)}
-      await new Promise(r=>setTimeout(r,120))}
+      const r=await loose(x.n);
+      if(r){put(r.c,x);
+        if(r.s<.999)APPROX.push(x.n+' → '+(r.c.printed_name&&r.c.printed_name!==r.c.name?r.c.printed_name+' ('+r.c.name+')':r.c.name))}
+      else fail.push(x.n)}
   }catch(e){alert('Error de red al consultar Scryfall')}
   return fail}
 async function doImport(){const w=mode==='want';
   $(w?'wstats':'stats').textContent='Importando…';
   const f=await resolve(parse($('io').value),w?wl.items:undefined);
-  if(f.length)notify('No encontradas: '+f.join(', '),1);
-  toggleIO('');draw()}
+  const msg=[];
+  if(APPROX.length)msg.push('Coincidencias aproximadas:\n'+APPROX.join('\n'));
+  if(f.length)msg.push('No encontradas:\n'+f.join('\n'));
+  toggleIO('');draw();
+  if(msg.length)notify(msg.join('\n\n'),f.length>0,true)}
 const lines=o=>Object.values(o).map(x=>x.q+' '+x.c.n+(x.c.st?' ('+x.c.st.toUpperCase()+') '+x.c.cn:'')).join('\n');
 // ===== Persistencia con Google Sheets (Apps Script) =====
 const API='https://script.google.com/macros/s/AKfycbzYZr29Fv7tgF8SpAk-HtjzpL3tx_H2Pu4jNhr4-14hdj5gF4rdlS5c5ww9-Cu_haws/exec'; // termina en /exec
 let DECKS={},WANTS={},nt;
 const ready=()=>API.startsWith('https://');
 const cur=()=>mode==='deck'?DECKS:WANTS;
-function notify(msg,err){
-  $('mic').textContent=err?'⚠️':'✅';$('mtx').textContent=msg;
+function notify(msg,err,keep){
+  $('mic').textContent=err?'⚠️':keep?'ℹ️':'✅';$('mtx').textContent=msg;
   $('modal').className=err?'err':'';$('modal').style.display='flex';
-  clearTimeout(nt);if(!err)nt=setTimeout(()=>$('modal').style.display='none',2500)}
+  clearTimeout(nt);if(!err&&!keep)nt=setTimeout(()=>$('modal').style.display='none',2500)}
 async function call(body){
   const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
   const d=await r.json();if(!d.ok)throw new Error(d.error||'error');return d}
