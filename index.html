@@ -24,13 +24,15 @@ h3{margin:0 0 6px;font-size:13px;color:#9aa3c7;text-transform:uppercase;letter-s
 .tabs{display:flex;gap:4px;margin-bottom:6px}.tabs button.on{background:#5b6cff}
 #curve{display:flex;align-items:flex-end;gap:3px;height:50px;margin:6px 0}
 #curve div{flex:1;background:#5b6cff;text-align:center;font-size:10px;min-height:2px;border-radius:2px 2px 0 0}
-#io{display:none;width:100%;height:150px;margin-top:6px}
+#io{display:block;width:100%;height:170px;margin-top:6px}
+#iobox{display:none;margin-bottom:6px}
 .s{font-size:12px;color:#9aa3c7}
 button.save{background:#16c25a;border-color:#16c25a;color:#04210f;font-weight:700;box-shadow:0 0 0 2px #16c25a55}
 button.save:hover{background:#2be070}
 .mode button.on{background:#5b6cff}
 #modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:50}
-#modal .mb{background:#1c1f29;border:2px solid #16c25a;border-radius:12px;padding:22px 26px;text-align:center;max-width:85vw;font-size:16px}
+#mv{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:40}
+.mb{background:#1c1f29;border:2px solid #16c25a;border-radius:12px;padding:22px 26px;text-align:center;max-width:85vw;font-size:16px}
 #modal.err .mb{border-color:#e33}
 #modal .ic{font-size:36px}
 .wr{display:flex;align-items:center;gap:6px;padding:4px;border-bottom:1px solid #2a2e3d}
@@ -64,13 +66,23 @@ button.save:hover{background:#2be070}
 <div class="tabs"><button id="tm" class="on" onclick="zone('main')">Principal</button><button id="ts" onclick="zone('side')">Banquillo</button>
 <button onclick="toggleIO('exp')" style="margin-left:auto">Exportar</button><button onclick="toggleIO('imp')">Importar</button></div>
 <div class="s" id="stats"></div><div id="warn" class="s"></div><div id="flash" class="s" style="color:#fc6"></div><div id="curve"></div>
+<div id="iobox">
+<div id="xtools" class="s" style="display:none">Formato Arena:
+<select id="xf" onchange="fillExport()"><option value="es">Español (Mazo)</option><option value="en">Inglés (Deck)</option></select>
+<button onclick="copyExp()">Copiar</button><button onclick="dlExp()">Descargar .txt</button></div>
 <textarea id="io" placeholder="4 Lightning Bolt&#10;20 Mountain&#10;&#10;Sideboard&#10;2 Smash to Smithereens"></textarea>
 <button id="doimp" class="p" style="display:none;margin-top:4px" onclick="doImport()">Importar lista</button>
+</div>
 <div class="grid" id="deck"></div>
 </section>
-<section id="wantp" style="display:none"><h3>Lista de wants</h3><div class="s" id="wstats"></div><div id="wl"></div></section>
+<section id="wantp" style="display:none"><h3>Lista de wants</h3>
+<div class="tabs"><button onclick="toggleIO('exp')" style="margin-left:auto">Exportar</button><button onclick="toggleIO('imp')">Importar</button></div><div class="s" id="wstats"></div><div id="wl"></div></section>
 </main>
 <div id="modal" onclick="this.style.display='none'"><div class="mb"><div class="ic" id="mic"></div><div id="mtx"></div></div></div>
+<div id="mv"><div class="mb"><div id="mvt" style="margin-bottom:8px"></div>
+<select id="mvsel" onchange="$('mvnew').style.display=this.value==='__new__'?'block':'none'" style="width:100%"></select>
+<input id="mvnew" placeholder="Nombre de la nueva lista" style="display:none;width:100%;margin-top:6px">
+<div style="margin-top:10px;display:flex;gap:6px;justify-content:center"><button class="save" onclick="doMove()">Mover</button><button onclick="$('mv').style.display='none'">Cancelar</button></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
 let deck={name:'',main:{},side:{}},wl={name:'',items:{}},mode='deck',Z='main',next=null,io='';
@@ -145,12 +157,31 @@ function draw(){
   $('stats').textContent='Principal: '+sum(deck.main)+' (tierras: '+lands+') · Banquillo: '+sum(deck.side);
   const cv=Array(8).fill(0);Object.values(deck.main).forEach(x=>{if(!/Land/.test(x.c.t))cv[Math.min(7,Math.floor(x.c.cmc))]+=x.q});
   const mx=Math.max(1,...cv);$('curve').innerHTML=cv.map((v,i)=>'<div style="height:'+(v/mx*100)+'%">'+(v||'')+'<br>'+(i===7?'7+':i)+'</div>').join('');
-  if(io==='exp')$('io').value=toText();
+  if(io==='exp')fillExport();
 }
 function toText(){const f=o=>Object.values(o).map(x=>x.q+' '+x.c.n+(x.c.st?' ('+x.c.st.toUpperCase()+') '+x.c.cn:'')).join('\n');
   return 'Deck\n'+f(deck.main)+(Object.keys(deck.side).length?'\n\nSideboard\n'+f(deck.side):'')}
-function toggleIO(m){io=io===m?'':m;$('io').style.display=io?'block':'none';$('doimp').style.display=io==='imp'?'block':'none';
-  if(io==='exp')$('io').value=toText();if(io==='imp')$('io').value=''}
+function toggleIO(m){io=io===m?'':m;
+  $('iobox').style.display=io?'block':'none';$('xtools').style.display=io==='exp'?'block':'none';
+  $('doimp').style.display=io==='imp'?'block':'none';
+  if(io==='exp')fillExport();if(io==='imp')$('io').value=''}
+async function spanish(items){
+  const need=items.map(x=>x.c).filter(c=>c.st&&!c.esDone);
+  for(let i=0;i<need.length;i+=20){const part=need.slice(i,i+20);
+    const q='lang:es ('+part.map(c=>'(set:'+c.st+' cn:"'+c.cn+'")').join(' or ')+')';
+    try{const d=await(await fetch('https://api.scryfall.com/cards/search?unique=prints&include_multilingual=true&q='+encodeURIComponent(q))).json();
+      (d.data||[]).forEach(r=>part.forEach(c=>{if(c.st===r.set&&c.cn===r.collector_number&&r.printed_name)c.es=r.printed_name}))}catch(e){}
+    part.forEach(c=>c.esDone=true);
+    await new Promise(r=>setTimeout(r,120))}}
+async function fillExport(){
+  const lg=$('xf').value,w=mode==='want',main=w?wl.items:deck.main,side=w?{}:deck.side;
+  if(lg==='es'){$('io').value='Generando…';await spanish([...Object.values(main),...Object.values(side)])}
+  if(io!=='exp')return;
+  const f=o=>Object.values(o).sort((a,b)=>0).map(x=>x.q+' '+((lg==='es'&&x.c.es)||x.c.n)+(x.c.st?' ('+x.c.st.toUpperCase()+') '+x.c.cn:'')).join('\n');
+  $('io').value=(w?'':(lg==='es'?'Mazo\n':'Deck\n'))+f(main)+(Object.keys(side).length?'\n\nSideboard\n'+f(side):'')}
+function copyExp(){navigator.clipboard.writeText($('io').value).then(()=>notify('Lista copiada al portapapeles'),()=>notify('No se pudo copiar',1))}
+function dlExp(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$('io').value],{type:'text/plain'}));
+  a.download=($('dn').value.trim()||(mode==='want'?'wants':'mazo'))+'.txt';a.click();URL.revokeObjectURL(a.href)}
 function parse(text){
   let zn='main';const want=[];
   text.split('\n').forEach(l=>{l=l.trim();if(!l)return;
@@ -174,10 +205,10 @@ async function resolve(want,dst){
       await new Promise(r=>setTimeout(r,120))}
   }catch(e){alert('Error de red al consultar Scryfall')}
   return fail}
-async function doImport(){
-  $('stats').textContent='Importando…';
-  const f=await resolve(parse($('io').value));
-  if(f.length)alert('No encontradas: '+f.join(', '));
+async function doImport(){const w=mode==='want';
+  $(w?'wstats':'stats').textContent='Importando…';
+  const f=await resolve(parse($('io').value),w?wl.items:undefined);
+  if(f.length)notify('No encontradas: '+f.join(', '),1);
   toggleIO('');draw()}
 const lines=o=>Object.values(o).map(x=>x.q+' '+x.c.n+(x.c.st?' ('+x.c.st.toUpperCase()+') '+x.c.cn:'')).join('\n');
 // ===== Persistencia con Google Sheets (Apps Script) =====
@@ -243,23 +274,53 @@ async function delDeck(){const n=$('saved').value,w=mode==='want';
   draw()}
 // ===== Listas de wants (sin reglas de construcción) =====
 function setMode(m){mode=m;const w=m==='want';
+  io='';$('iobox').style.display='none';(w?$('wantp'):$('deckp')).insertBefore($('iobox'),w?$('wl'):$('deck'));
   $('mD').classList.toggle('on',!w);$('mW').classList.toggle('on',w);
   $('deckp').style.display=w?'none':'';$('wantp').style.display=w?'':'none';$('fmtbox').style.display=w?'none':'contents';
   $('dn').placeholder=w?'Nombre de la lista':'Nombre del mazo';$('dn').value=(w?wl:deck).name;
   document.querySelectorAll('#res .r button').forEach(b=>b.textContent=lbl());
   refresh();draw()}
+let mvCard='';
+function askMove(n){
+  if(!wl.name||!WANTS[wl.name])return notify('Guarda primero la lista actual para poder mover cartas',1);
+  mvCard=n;const others=Object.keys(WANTS).filter(k=>k!==wl.name);
+  $('mvt').textContent='Mover "'+n+'" a:';
+  $('mvsel').innerHTML=others.map(k=>'<option>'+k+'</option>').join('')+'<option value="__new__">➕ Nueva lista…</option>';
+  $('mvnew').value='';$('mvnew').style.display=others.length?'none':'block';
+  if(!others.length)$('mvsel').value='__new__';
+  $('mv').style.display='flex'}
+async function doMove(){
+  const n=mvCard,it=wl.items[n];if(!it)return;
+  let dest=$('mvsel').value;if(dest==='__new__')dest=$('mvnew').value.trim();
+  if(!dest)return notify('Elige una lista de destino',1);
+  $('mv').style.display='none';
+  const key=x=>x.st&&x.cn?x.st+'/'+x.cn:x.n.toLowerCase();
+  const d=WANTS[dest]||{cards:'',got:''},map={};
+  parse(d.cards).forEach(x=>{map[key(x)]=x});
+  const nk=key({st:it.c.st,cn:it.c.cn,n:it.c.n});
+  if(map[nk])map[nk].q+=it.q;else map[nk]={q:it.q,n:it.c.n,st:it.c.st,cn:it.c.cn};
+  const cards=Object.values(map).map(x=>x.q+' '+x.n+(x.st?' ('+x.st.toUpperCase()+') '+x.cn:'')).join('\n');
+  const gs=new Set((d.got||'').split('\n').filter(Boolean));if(it.got)gs.add(it.c.n);
+  const got=[...gs].join('\n');
+  try{
+    await call({kind:'wants',action:'save',name:dest,cards,got});WANTS[dest]={cards,got};
+    delete wl.items[n];
+    const c2=lines(wl.items),g2=Object.values(wl.items).filter(x=>x.got).map(x=>x.c.n).join('\n');
+    await call({kind:'wants',action:'save',name:wl.name,cards:c2,got:g2});WANTS[wl.name]={cards:c2,got:g2};
+    refresh(wl.name);drawW();notify('"'+n+'" movida a "'+dest+'"')}
+  catch(e){notify('Error al mover: '+e.message,1);drawW()}}
 function wadd(k,n){const it=wl.items;if(!it[k.n])it[k.n]={c:k,q:0,got:false};it[k.n].q+=n;if(it[k.n].q<=0)delete it[k.n];drawW()}
 function drawW(){
   const g=$('wl');g.innerHTML='';
   Object.values(wl.items).sort((a,b)=>a.c.n.localeCompare(b.c.n)).forEach(it=>{
     const c=it.c,e=document.createElement('div');e.className='wr'+(it.got?' got':'');
-    e.innerHTML='<input type="checkbox" title="Conseguida"'+(it.got?' checked':'')+'><img src="'+c.s+'"><div class="nm"><b>'+c.n+'</b><br><span class="s">'+(c.st?c.st.toUpperCase()+' '+c.cn+' · ':'')+c.t+'</span></div><button>−</button><b>'+it.q+'</b><button>+</button><button title="Quitar">✕</button>';
+    e.innerHTML='<input type="checkbox" title="Conseguida"'+(it.got?' checked':'')+'><img src="'+c.s+'"><div class="nm"><b>'+c.n+'</b><br><span class="s">'+(c.st?c.st.toUpperCase()+' '+c.cn+' · ':'')+c.t+'</span></div><button>−</button><b>'+it.q+'</b><button>+</button><button title="Mover a otra lista">⇄</button><button title="Quitar">✕</button>';
     const bt=e.querySelectorAll('button');
     e.querySelector('input').onchange=ev=>{it.got=ev.target.checked;drawW()};
     e.querySelector('img').onclick=()=>show(c);
-    bt[0].onclick=()=>wadd(c,-1);bt[1].onclick=()=>wadd(c,1);bt[2].onclick=()=>wadd(c,-it.q);
+    bt[0].onclick=()=>wadd(c,-1);bt[1].onclick=()=>wadd(c,1);bt[2].onclick=()=>askMove(c.n);bt[3].onclick=()=>wadd(c,-it.q);
     g.appendChild(e)});
   const tot=sum(wl.items),got=Object.values(wl.items).filter(x=>x.got).reduce((a,x)=>a+x.q,0);
-  $('wstats').textContent=tot+' cartas · '+got+' conseguidas · '+(tot-got)+' pendientes'}
+  $('wstats').textContent=tot+' cartas · '+got+' conseguidas · '+(tot-got)+' pendientes';if(io==='exp')fillExport()}
 refresh();draw();loadAll();
 </script></body></html>
