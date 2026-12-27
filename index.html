@@ -223,12 +223,15 @@ function notify(msg,err){
 async function call(body){
   const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
   const d=await r.json();if(!d.ok)throw new Error(d.error||'error');return d}
+const packW=(c,g)=>c+(g?'\n\nConseguidas\n'+g:'');
+const unpackW=t=>{const i=t.search(/\n*Conseguidas\n/);
+  return i<0?{cards:t,got:''}:{cards:t.slice(0,i),got:t.slice(i).replace(/^\n*Conseguidas\n/,'')}};
 async function loadAll(){
   if(!ready()){$('stats').textContent='Falta configurar la URL de Apps Script (const API).';return}
   $('stats').textContent='Cargando…';
   try{DECKS=await(await fetch(API)).json()}catch(e){notify('No se pudieron cargar los mazos de Google Sheets',1)}
   try{const w=await(await fetch(API+'?kind=wants')).json();WANTS={};
-    Object.keys(w).forEach(k=>{if(w[k]&&'cards' in w[k])WANTS[k]=w[k]})}catch(e){}
+    Object.keys(w).forEach(k=>{if(w[k]&&'lista' in w[k])WANTS[k]=unpackW(w[k].lista)})}catch(e){}
   const o=cur();refresh($('dn').value in o?$('dn').value:'');draw()}
 function refresh(sel){
   $('saved').innerHTML='<option value="">'+(mode==='deck'?'Mazos guardados':'Listas de wants')+'</option>'+Object.keys(cur()).map(k=>'<option>'+k+'</option>').join('');
@@ -242,7 +245,7 @@ async function saveDeck(){
   $('stats').textContent='Guardando…';$('wstats').textContent='Guardando…';
   try{
     if(w){const cards=lines(wl.items),got=Object.values(wl.items).filter(x=>x.got).map(x=>x.c.n).join('\n');
-      await call({kind:'wants',action:'save',name:n,cards,got});
+      await call({kind:'wants',action:'save',name:n,lista:packW(cards,got)});
       WANTS[n]={cards,got};wl.name=n;notify('Lista de wants "'+n+'" guardada con éxito')}
     else{const m=(fmt()?'# formato: '+fmt()+'\n':'')+lines(deck.main),sd=lines(deck.side);
       await call({kind:'decks',action:'save',name:n,main:m,side:sd});
@@ -303,10 +306,10 @@ async function doMove(){
   const gs=new Set((d.got||'').split('\n').filter(Boolean));if(it.got)gs.add(it.c.n);
   const got=[...gs].join('\n');
   try{
-    await call({kind:'wants',action:'save',name:dest,cards,got});WANTS[dest]={cards,got};
+    await call({kind:'wants',action:'save',name:dest,lista:packW(cards,got)});WANTS[dest]={cards,got};
     delete wl.items[n];
     const c2=lines(wl.items),g2=Object.values(wl.items).filter(x=>x.got).map(x=>x.c.n).join('\n');
-    await call({kind:'wants',action:'save',name:wl.name,cards:c2,got:g2});WANTS[wl.name]={cards:c2,got:g2};
+    await call({kind:'wants',action:'save',name:wl.name,lista:packW(c2,g2)});WANTS[wl.name]={cards:c2,got:g2};
     refresh(wl.name);drawW();notify('"'+n+'" movida a "'+dest+'"')}
   catch(e){notify('Error al mover: '+e.message,1);drawW()}}
 function wadd(k,n){const it=wl.items;if(!it[k.n])it[k.n]={c:k,q:0,got:false};it[k.n].q+=n;if(it[k.n].q<=0)delete it[k.n];drawW()}
